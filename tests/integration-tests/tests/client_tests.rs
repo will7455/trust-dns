@@ -4,16 +4,16 @@ use std::pin::Pin;
 use std::str::FromStr;
 use std::sync::{Arc, Mutex as StdMutex};
 
-#[cfg(feature = "dnssec")]
-use chrono::Duration;
 use futures::Future;
 
+#[cfg(all(feature = "dnssec", feature = "sqlite"))]
+use chrono::Duration;
 use trust_dns_client::client::Signer;
 #[cfg(feature = "dnssec")]
 use trust_dns_client::client::SyncDnssecClient;
 #[allow(deprecated)]
 use trust_dns_client::client::{Client, ClientConnection, SyncClient};
-#[cfg(feature = "dnssec")]
+#[cfg(all(feature = "dnssec", feature = "sqlite"))]
 use trust_dns_client::rr::Record;
 use trust_dns_client::rr::{DNSClass, Name, RData, RecordType};
 use trust_dns_client::tcp::TcpClientConnection;
@@ -26,6 +26,8 @@ use trust_dns_integration::authority::create_example;
 use trust_dns_integration::{NeverReturnsClientConnection, TestClientStream};
 use trust_dns_proto::error::ProtoError;
 use trust_dns_proto::op::*;
+use trust_dns_proto::tcp::TokioTcpConnector;
+use trust_dns_proto::udp::TokioUdpBinder;
 use trust_dns_proto::xfer::{DnsMultiplexer, DnsMultiplexerConnect};
 use trust_dns_server::authority::{Authority, Catalog};
 
@@ -74,7 +76,7 @@ fn test_query_nonet() {
 #[allow(deprecated)]
 fn test_query_udp() {
     let addr: SocketAddr = ("8.8.8.8", 53).to_socket_addrs().unwrap().next().unwrap();
-    let conn = UdpClientConnection::new(addr).unwrap();
+    let conn = UdpClientConnection::new(addr, TokioUdpBinder).unwrap();
     let client = SyncClient::new(conn);
 
     test_query(client);
@@ -85,7 +87,7 @@ fn test_query_udp() {
 #[allow(deprecated)]
 fn test_query_udp_edns() {
     let addr: SocketAddr = ("8.8.8.8", 53).to_socket_addrs().unwrap().next().unwrap();
-    let conn = UdpClientConnection::new(addr).unwrap();
+    let conn = UdpClientConnection::new(addr, TokioUdpBinder).unwrap();
     let client = SyncClient::new(conn);
 
     test_query_edns(client);
@@ -96,7 +98,7 @@ fn test_query_udp_edns() {
 #[allow(deprecated)]
 fn test_query_tcp() {
     let addr: SocketAddr = ("8.8.8.8", 53).to_socket_addrs().unwrap().next().unwrap();
-    let conn = TcpClientConnection::new(addr).unwrap();
+    let conn = TcpClientConnection::new(addr, TokioTcpConnector).unwrap();
     let client = SyncClient::new(conn);
 
     test_query(client);
@@ -196,7 +198,7 @@ fn test_secure_query_example_udp() {
     // env_logger::init();
 
     let addr: SocketAddr = ("8.8.8.8", 53).to_socket_addrs().unwrap().next().unwrap();
-    let conn = UdpClientConnection::new(addr).unwrap();
+    let conn = UdpClientConnection::new(addr, TokioUdpBinder).unwrap();
     let client = SyncDnssecClient::new(conn).build();
 
     test_secure_query_example(client);
@@ -209,7 +211,7 @@ fn test_secure_query_example_tcp() {
     // env_logger::init();
 
     let addr: SocketAddr = ("8.8.8.8", 53).to_socket_addrs().unwrap().next().unwrap();
-    let conn = TcpClientConnection::new(addr).unwrap();
+    let conn = TcpClientConnection::new(addr, TokioTcpConnector).unwrap();
     let client = SyncDnssecClient::new(conn).build();
 
     test_secure_query_example(client);
@@ -277,7 +279,7 @@ fn test_timeout_query_udp() {
         .unwrap();
 
     // TODO: need to add timeout length to SyncClient
-    let client = SyncClient::new(UdpClientConnection::new(addr).unwrap());
+    let client = SyncClient::new(UdpClientConnection::new(addr, TokioUdpBinder).unwrap());
     test_timeout_query(client);
 }
 
@@ -292,8 +294,10 @@ fn test_timeout_query_tcp() {
         .unwrap();
 
     // TODO: need to add timeout length to SyncClient
-    let client =
-        SyncClient::new(TcpClientConnection::with_timeout(addr, Duration::from_millis(1)).unwrap());
+    let client = SyncClient::new(
+        TcpClientConnection::with_timeout(addr, Duration::from_millis(1), TokioTcpConnector)
+            .unwrap(),
+    );
     test_timeout_query(client);
 }
 
@@ -345,9 +349,9 @@ fn test_timeout_query_tcp() {
 #[cfg(feature = "dnssec")]
 fn test_nsec_query_example_udp() {
     let addr: SocketAddr = ("8.8.8.8", 53).to_socket_addrs().unwrap().next().unwrap();
-    let conn = UdpClientConnection::new(addr).unwrap();
+    let conn = UdpClientConnection::new(addr, TokioUdpBinder).unwrap();
     let client = SyncDnssecClient::new(conn).build();
-    test_nsec_query_example::<UdpClientConnection>(client);
+    test_nsec_query_example::<UdpClientConnection<TokioUdpBinder>>(client);
 }
 
 #[test]
@@ -356,9 +360,9 @@ fn test_nsec_query_example_udp() {
 #[cfg(feature = "dnssec")]
 fn test_nsec_query_example_tcp() {
     let addr: SocketAddr = ("8.8.8.8", 53).to_socket_addrs().unwrap().next().unwrap();
-    let conn = TcpClientConnection::new(addr).unwrap();
+    let conn = TcpClientConnection::new(addr, TokioTcpConnector).unwrap();
     let client = SyncDnssecClient::new(conn).build();
-    test_nsec_query_example::<TcpClientConnection>(client);
+    test_nsec_query_example::<TcpClientConnection<TokioTcpConnector>>(client);
 }
 
 #[cfg(feature = "dnssec")]
@@ -382,7 +386,7 @@ fn test_nsec_query_type() {
     let name = Name::from_str("www.example.com").unwrap();
 
     let addr: SocketAddr = ("8.8.8.8", 53).to_socket_addrs().unwrap().next().unwrap();
-    let conn = TcpClientConnection::new(addr).unwrap();
+    let conn = TcpClientConnection::new(addr, TokioTcpConnector).unwrap();
     let client = SyncDnssecClient::new(conn).build();
 
     let response = client
