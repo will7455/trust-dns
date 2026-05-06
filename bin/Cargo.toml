@@ -84,7 +84,7 @@ trust-dns-server = { version = "0.21.0-alpha.1", path = "../crates/server" }
 [dev-dependencies]
 env_logger = "0.8"
 native-tls = "0.2"
-regex = "1.3.4"
+regex = "1.5.5"
 trust-dns-proto = { version = "0.21.0-alpha.1", path = "../crates/proto", features = ["testing", "dns-over-native-tls"] }
 trust-dns-resolver = { version = "0.21.0-alpha.1", path = "../crates/resolver" }
 webpki-roots = "0.21"
